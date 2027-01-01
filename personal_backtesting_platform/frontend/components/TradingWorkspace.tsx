@@ -3,11 +3,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CandlestickSeries, ColorType, createChart, type IChartApi, type ISeriesApi,
-  type MouseEventParams, type Time, type UTCTimestamp,
+  type MouseEventParams, type Time, type UTCTimestamp, type IPriceLine,
 } from 'lightweight-charts';
 
 type Candle = { time: UTCTimestamp; open: number; high: number; low: number; close: number; volume?: number };
-type Trade = { id: number; side: 'LONG' | 'SHORT'; entry: number; stop: number; target: number; entryTime: number; status: 'OPEN' | 'WIN' | 'LOSS'; exit?: number; exitTime?: number; pnl?: number };
+type Trade = { id: number; side: 'LONG' | 'SHORT'; entry: number; stop: number; target: number; entryTime: number; status: 'OPEN' | 'WIN' | 'LOSS'; exit?: number; exitTime?: number; pnl?: number; pnlDollars?: number; market: string; dollarsPerPoint: number; contracts: number; tickSize: number };
+type Market = { symbol: string; name: string; dollarsPerPoint: number; tickSize: number; note: string };
+const MARKETS: Market[] = [
+  { symbol: 'NQ', name: 'NASDAQ 100 Futures', dollarsPerPoint: 20, tickSize: 0.25, note: 'E-mini Nasdaq-100' },
+  { symbol: 'MNQ', name: 'Micro Nasdaq Futures', dollarsPerPoint: 2, tickSize: 0.25, note: 'Micro E-mini Nasdaq-100' },
+  { symbol: 'GC', name: 'Gold Futures', dollarsPerPoint: 100, tickSize: 0.1, note: 'COMEX Gold · $100 per $1.00 move' },
+  { symbol: 'MGC', name: 'Micro Gold Futures', dollarsPerPoint: 10, tickSize: 0.1, note: 'Micro Gold · $10 per $1.00 move' },
+  { symbol: 'ES', name: 'S&P 500 Futures', dollarsPerPoint: 50, tickSize: 0.25, note: 'E-mini S&P 500' },
+  { symbol: 'MES', name: 'Micro S&P Futures', dollarsPerPoint: 5, tickSize: 0.25, note: 'Micro E-mini S&P 500' },
+];
 type Tf = { label: string; seconds: number };
 const TIMEFRAMES: Tf[] = [
   { label: '1m', seconds: 60 }, { label: '2m', seconds: 120 }, { label: '5m', seconds: 300 },
@@ -33,8 +42,13 @@ export default function TradingWorkspace() {
   const chartHost = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeries = useRef<ISeriesApi<'Candlestick'> | null>(null);
+  const priceLines = useRef<IPriceLine[]>([]);
+  const tradesRef = useRef<Trade[]>([]);
+  const dragRef = useRef<{ tradeId: number; level: 'stop' | 'target' } | null>(null);
   const [sourceCandles, setSourceCandles] = useState<Candle[]>([]);
   const [timeframe, setTimeframe] = useState('1m');
+  const [marketSymbol, setMarketSymbol] = useState('NQ');
+  const [contracts, setContracts] = useState('1');
   const [message, setMessage] = useState('Import historical candles to begin.');
   const [busy, setBusy] = useState(false);
   const [fileName, setFileName] = useState('');
@@ -50,6 +64,8 @@ export default function TradingWorkspace() {
   const [nextTradeId, setNextTradeId] = useState(1);
 
   const selectedTf = TIMEFRAMES.find(t => t.label === timeframe) || TIMEFRAMES[0];
+  const selectedMarket = MARKETS.find(m => m.symbol === marketSymbol) || MARKETS[0];
+  tradesRef.current = trades;
   const baseInterval = useMemo(() => {
     const diffs = sourceCandles.slice(1).map((c, i) => Number(c.time) - Number(sourceCandles[i].time)).filter(n => n > 0 && n < 7 * 86400).sort((a, b) => a - b);
     return diffs.length ? diffs[Math.floor(diffs.length / 2)] : 60;
@@ -79,14 +95,81 @@ export default function TradingWorkspace() {
       if (datum) setCrosshair(datum);
     });
     const resize = () => chart.applyOptions({ width: chartHost.current?.clientWidth ?? 800 });
+    const host = chartHost.current;
+    const findDraggedLine = (y: number) => {
+      const series = candleSeries.current;
+      if (!series) return null;
+      let nearest: { tradeId: number; level: 'stop' | 'target'; distance: number } | null = null;
+      for (const trade of tradesRef.current) {
+        if (trade.status !== 'OPEN') continue;
+        for (const level of ['stop', 'target'] as const) {
+          const price = level === 'stop' ? trade.stop : trade.target;
+          const coordinate = series.priceToCoordinate(price);
+          if (coordinate === null) continue;
+          const distance = Math.abs(coordinate - y);
+          if (distance <= 10 && (!nearest || distance < nearest.distance)) nearest = { tradeId: trade.id, level, distance };
+        }
+      }
+      return nearest;
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (!host) return;
+      const rect = host.getBoundingClientRect();
+      const hit = findDraggedLine(event.clientY - rect.top);
+      if (!hit) return;
+      dragRef.current = { tradeId: hit.tradeId, level: hit.level };
+      host.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      const drag = dragRef.current;
+      const series = candleSeries.current;
+      if (!drag || !series || !host) return;
+      const rect = host.getBoundingClientRect();
+      const rawPrice = series.coordinateToPrice(event.clientY - rect.top);
+      if (rawPrice === null) return;
+      setTrades(old => old.map(trade => {
+        if (trade.id !== drag.tradeId || trade.status !== 'OPEN') return trade;
+        const rounded = Math.round(rawPrice / trade.tickSize) * trade.tickSize;
+        const minimumGap = trade.tickSize;
+        if (drag.level === 'stop') {
+          const stop = trade.side === 'LONG' ? Math.min(rounded, trade.entry - minimumGap) : Math.max(rounded, trade.entry + minimumGap);
+          return { ...trade, stop: Number(stop.toFixed(4)) };
+        }
+        const target = trade.side === 'LONG' ? Math.max(rounded, trade.entry + minimumGap) : Math.min(rounded, trade.entry - minimumGap);
+        return { ...trade, target: Number(target.toFixed(4)) };
+      }));
+      event.preventDefault();
+    };
+    const onPointerUp = () => { dragRef.current = null; };
+    host?.addEventListener('pointerdown', onPointerDown);
+    host?.addEventListener('pointermove', onPointerMove);
+    host?.addEventListener('pointerup', onPointerUp);
+    host?.addEventListener('pointercancel', onPointerUp);
     window.addEventListener('resize', resize);
-    return () => { window.removeEventListener('resize', resize); chart.remove(); chartRef.current = null; candleSeries.current = null; };
+    return () => { window.removeEventListener('resize', resize); host?.removeEventListener('pointerdown', onPointerDown); host?.removeEventListener('pointermove', onPointerMove); host?.removeEventListener('pointerup', onPointerUp); host?.removeEventListener('pointercancel', onPointerUp); chart.remove(); chartRef.current = null; candleSeries.current = null; };
   }, []);
 
   useEffect(() => {
     candleSeries.current?.setData(visibleCandles);
     if (chartRef.current && visibleCandles.length) chartRef.current.timeScale().fitContent();
   }, [visibleCandles]);
+
+  // Render editable entry/stop/target levels for every open simulated position.
+  useEffect(() => {
+    const series = candleSeries.current;
+    if (!series) return;
+    for (const line of priceLines.current) series.removePriceLine(line);
+    priceLines.current = [];
+    for (const trade of trades) {
+      if (trade.status !== 'OPEN') continue;
+      priceLines.current.push(series.createPriceLine({ price: trade.entry, color: '#8da2ba', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: `#${trade.id} ENTRY` }));
+      priceLines.current.push(series.createPriceLine({ price: trade.stop, color: '#ed6572', lineWidth: 2, lineStyle: 0, axisLabelVisible: true, title: `#${trade.id} STOP · drag` }));
+      priceLines.current.push(series.createPriceLine({ price: trade.target, color: '#2acb91', lineWidth: 2, lineStyle: 0, axisLabelVisible: true, title: `#${trade.id} TARGET · drag` }));
+    }
+    return () => { for (const line of priceLines.current) series.removePriceLine(line); priceLines.current = []; };
+  }, [trades, visibleCandles]);
 
   useEffect(() => { setReplayOn(false); setReplayIndex(Math.max(0, candles.length - 1)); }, [timeframe, sourceCandles.length]);
   useEffect(() => {
@@ -109,7 +192,8 @@ export default function TradingWorkspace() {
       if (!stopHit && !targetHit) return t;
       const exit = stopHit ? t.stop : t.target;
       const pnl = t.side === 'LONG' ? exit - t.entry : t.entry - exit;
-      return { ...t, status: pnl >= 0 ? 'WIN' : 'LOSS', exit, exitTime: Number(currentCandle.time), pnl };
+      const pnlDollars = pnl * t.dollarsPerPoint * t.contracts;
+      return { ...t, status: pnl >= 0 ? 'WIN' : 'LOSS', exit, exitTime: Number(currentCandle.time), pnl, pnlDollars };
     }));
   }, [replayIndex, replayMode]);
 
@@ -140,13 +224,18 @@ export default function TradingWorkspace() {
     const stopDist = Number(stopPoints), targetDist = Number(targetPoints);
     if (!(stopDist > 0 && targetDist > 0)) { setMessage('Stop and target distances must both be greater than zero.'); return; }
     const entry = currentCandle.close;
-    const trade: Trade = { id: nextTradeId, side, entry, stop: side === 'LONG' ? entry - stopDist : entry + stopDist, target: side === 'LONG' ? entry + targetDist : entry - targetDist, entryTime: Number(currentCandle.time), status: 'OPEN' };
+    const contractCount = Math.max(1, Math.floor(Number(contracts) || 1));
+    const trade: Trade = { id: nextTradeId, side, entry, stop: side === 'LONG' ? entry - stopDist : entry + stopDist, target: side === 'LONG' ? entry + targetDist : entry - targetDist, entryTime: Number(currentCandle.time), status: 'OPEN', market: marketSymbol, dollarsPerPoint: selectedMarket.dollarsPerPoint, contracts: contractCount, tickSize: selectedMarket.tickSize };
     setTrades(old => [trade, ...old]); setNextTradeId(id => id + 1); setMessage(`${side} simulated at ${entry.toFixed(2)}.`);
   }
 
   const closedTrades = trades.filter(t => t.status !== 'OPEN');
   const wins = closedTrades.filter(t => t.status === 'WIN').length;
   const totalPnl = closedTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
+  const totalDollars = closedTrades.reduce((sum, t) => sum + (t.pnlDollars || 0), 0);
+  const previewContracts = Math.max(1, Math.floor(Number(contracts) || 1));
+  const previewRisk = Number(stopPoints) * selectedMarket.dollarsPerPoint * previewContracts;
+  const previewReward = Number(targetPoints) * selectedMarket.dollarsPerPoint * previewContracts;
   const ohlc = crosshair || currentCandle;
 
   return (
@@ -155,13 +244,13 @@ export default function TradingWorkspace() {
       <div className="layout">
         <aside className="sidebar">
           <div className="navtitle">Workspace</div><div className="navitem active">▥ Chart & Replay</div><div className="navitem">◈ Strategy Tester <small>Coming next</small></div><div className="navitem">▤ Trade Journal <small>Coming next</small></div><div className="navitem">⌁ Analytics <small>Coming next</small></div>
-          <div className="navtitle" style={{marginTop:28}}>Markets</div><div className="navitem active">NASDAQ · NQ / MNQ</div><div className="navitem">Crypto</div><div className="navitem">Forex</div><div className="navitem">US Stocks</div><div className="navitem">Gold</div>
-          <div className="navtitle" style={{marginTop:28}}>Data source</div><div className="muted">CSV import · Historical</div>
+          <div className="navtitle" style={{marginTop:28}}>Markets</div><div className="navitem active">{marketSymbol} · {selectedMarket.name}</div><div className="muted">NQ · MNQ · GC · MGC · ES · MES</div>
+          <div className="navtitle" style={{marginTop:28}}>Data source</div><div className="muted">CSV import · Historical only</div>
         </aside>
         <section className="content">
-          <div className="heading"><div><h1>Chart & Replay</h1><div className="sub">Historical charting and candle-by-candle simulation</div></div><div className="toolbar"><label className="filelabel">{busy ? 'Importing…' : 'Import CSV'}<input type="file" accept=".csv,text/csv" disabled={busy} onChange={e => importCsv(e.target.files?.[0])}/></label><button className="btn" onClick={() => {setSourceCandles([]);setFileName('');setReplayMode(false);setReplayOn(false);setTrades([]);setMessage('Chart cleared. Import another CSV file.');}}>Clear chart</button></div></div>
+          <div className="heading"><div><h1>Chart & Replay</h1><div className="sub">Historical charting and candle-by-candle simulation</div></div><div className="toolbar"><label className="market-select">Market<select value={marketSymbol} onChange={e => {setMarketSymbol(e.target.value);setTrades([]);setMessage(`Selected ${e.target.value}. Import a matching historical CSV to chart this market.`);}}>{MARKETS.map(m => <option key={m.symbol} value={m.symbol}>{m.symbol}</option>)}</select></label><label className="filelabel">{busy ? 'Importing…' : 'Import CSV'}<input type="file" accept=".csv,text/csv" disabled={busy} onChange={e => importCsv(e.target.files?.[0])}/></label><button className="btn" onClick={() => {setSourceCandles([]);setFileName('');setReplayMode(false);setReplayOn(false);setTrades([]);setMessage('Chart cleared. Import another CSV file.');}}>Clear chart</button></div></div>
           <div className="panel chartpanel">
-            <div className="panelhead"><div><div className="symbol">NASDAQ Futures <span className="muted">· {timeframe} · CSV / Historical</span></div><div className="muted">{fileName || 'No data loaded'} · {candles.length.toLocaleString()} candles</div></div><div className="ohlc">{ohlc ? <><span>O <b>{ohlc.open.toFixed(2)}</b></span><span>H <b>{ohlc.high.toFixed(2)}</b></span><span>L <b>{ohlc.low.toFixed(2)}</b></span><span>C <b>{ohlc.close.toFixed(2)}</b></span></> : <span>OHLC —</span>}</div></div>
+            <div className="panelhead"><div><div className="symbol">{selectedMarket.name} <span className="muted">· {marketSymbol} · {timeframe} · Historical CSV</span></div><div className="muted">{fileName || 'No data loaded'} · {candles.length.toLocaleString()} candles</div></div><div className="ohlc">{ohlc ? <><span>O <b>{ohlc.open.toFixed(2)}</b></span><span>H <b>{ohlc.high.toFixed(2)}</b></span><span>L <b>{ohlc.low.toFixed(2)}</b></span><span>C <b>{ohlc.close.toFixed(2)}</b></span></> : <span>OHLC —</span>}</div></div>
             <div className="timeframes">{TIMEFRAMES.map(tf => <button key={tf.label} title={tf.seconds < baseInterval ? 'Your imported data is too coarse to create this timeframe.' : `Show ${tf.label} candles`} disabled={tf.seconds < baseInterval} className={`tf ${timeframe === tf.label ? 'selected' : ''}`} onClick={() => setTimeframe(tf.label)}>{tf.label}</button>)}</div>
             <div ref={chartHost} className="chart" />
             <div className={message.toLowerCase().includes('could not') || message.toLowerCase().includes('invalid') || message.toLowerCase().includes('must') ? 'error' : 'message'}>{message}</div>
@@ -173,13 +262,13 @@ export default function TradingWorkspace() {
             <div className="range-labels"><span>{replayMode ? `${replayIndex + 1} / ${candles.length} candles revealed` : 'Start replay to hide future candles'}</span><span>{currentCandle ? new Date(Number(currentCandle.time) * 1000).toLocaleString() : '—'}</span></div>
           </div>
           <div className="panel trade-panel">
-            <div className="section-title">Simulated trade ticket <span className="muted">Replay only · point-based distances</span></div>
-            <div className="trade-controls"><div className="side-toggle"><button className={side === 'LONG' ? 'side-long active' : 'side-long'} onClick={() => setSide('LONG')}>Long</button><button className={side === 'SHORT' ? 'side-short active' : 'side-short'} onClick={() => setSide('SHORT')}>Short</button></div><label>Stop distance (points)<input type="number" min="0.01" step="0.25" value={stopPoints} onChange={e => setStopPoints(e.target.value)}/></label><label>Target distance (points)<input type="number" min="0.01" step="0.25" value={targetPoints} onChange={e => setTargetPoints(e.target.value)}/></label><button className="btn primary place-btn" onClick={placeTrade} disabled={!replayMode || !currentCandle}>Place simulated trade</button></div>
-            <div className="trade-stats"><div><small>Trades</small><b>{trades.length}</b></div><div><small>Win rate</small><b>{closedTrades.length ? `${(wins / closedTrades.length * 100).toFixed(1)}%` : '—'}</b></div><div><small>Net points</small><b className={totalPnl >= 0 ? 'positive' : 'negative'}>{closedTrades.length ? money(totalPnl) : '—'}</b></div><div><small>Open</small><b>{trades.filter(t => t.status === 'OPEN').length}</b></div></div>
-            <div className="table-wrap"><table><thead><tr><th>Side</th><th>Entry</th><th>Stop</th><th>Target</th><th>Status</th><th>Result (pts)</th></tr></thead><tbody>{trades.length ? trades.map(t => <tr key={t.id}><td className={t.side === 'LONG' ? 'positive' : 'negative'}>{t.side}</td><td>{t.entry.toFixed(2)}</td><td>{t.stop.toFixed(2)}</td><td>{t.target.toFixed(2)}</td><td>{t.status}</td><td>{t.pnl === undefined ? '—' : money(t.pnl)}</td></tr>) : <tr><td colSpan={6} className="empty">No simulated trades yet. Start replay to place one.</td></tr>}</tbody></table></div>
+            <div className="section-title">Simulated trade ticket <span className="muted">Replay only · draggable chart levels</span></div>
+            <div className="trade-controls"><div className="side-toggle"><button className={side === 'LONG' ? 'side-long active' : 'side-long'} onClick={() => setSide('LONG')}>Long</button><button className={side === 'SHORT' ? 'side-short active' : 'side-short'} onClick={() => setSide('SHORT')}>Short</button></div><label>Stop distance (points)<input type="number" min="0.01" step="0.25" value={stopPoints} onChange={e => setStopPoints(e.target.value)}/></label><label>Target distance (points)<input type="number" min="0.01" step="0.25" value={targetPoints} onChange={e => setTargetPoints(e.target.value)}/></label><label>Contracts<input type="number" min="1" step="1" value={contracts} onChange={e => setContracts(e.target.value)}/></label><button className="btn primary place-btn" onClick={placeTrade} disabled={!replayMode || !currentCandle}>Place simulated trade</button></div><div className="risk-preview"><span>Estimated risk <b>${Number.isFinite(previewRisk) ? previewRisk.toFixed(2) : '—'}</b></span><span>Potential reward <b>${Number.isFinite(previewReward) ? previewReward.toFixed(2) : '—'}</b></span><span>R:R <b>1:{Number(stopPoints) > 0 ? (Number(targetPoints) / Number(stopPoints)).toFixed(2) : '—'}</b></span><span className="muted">{selectedMarket.note}</span></div>
+            <div className="trade-stats"><div><small>Trades</small><b>{trades.length}</b></div><div><small>Win rate</small><b>{closedTrades.length ? `${(wins / closedTrades.length * 100).toFixed(1)}%` : '—'}</b></div><div><small>Net points</small><b className={totalPnl >= 0 ? 'positive' : 'negative'}>{closedTrades.length ? money(totalPnl) : '—'}</b></div><div><small>Net P/L (USD)</small><b className={totalDollars >= 0 ? 'positive' : 'negative'}>{closedTrades.length ? `${money(totalDollars)}` : '—'}</b></div><div><small>Open</small><b>{trades.filter(t => t.status === 'OPEN').length}</b></div></div>
+            <div className="table-wrap"><table><thead><tr><th>Side</th><th>Entry</th><th>Stop</th><th>Target</th><th>Status</th><th>Result (pts)</th><th>Result (USD)</th></tr></thead><tbody>{trades.length ? trades.map(t => <tr key={t.id}><td className={t.side === 'LONG' ? 'positive' : 'negative'}>{t.side} {t.market} ×{t.contracts}</td><td>{t.entry.toFixed(2)}</td><td>{t.stop.toFixed(2)}</td><td>{t.target.toFixed(2)}</td><td>{t.status}</td><td>{t.pnl === undefined ? '—' : money(t.pnl)}</td><td>{t.pnlDollars === undefined ? '—' : `${money(t.pnlDollars)}`}</td></tr>) : <tr><td colSpan={7} className="empty">No simulated trades yet. Start replay to place one.</td></tr>}</tbody></table></div>
           </div>
           <div className="metrics"><div className="metric"><div className="metriclabel">Loaded candles</div><div className="metricvalue">{candles.length.toLocaleString()}</div></div><div className="metric"><div className="metriclabel">Selected timeframe</div><div className="metricvalue">{timeframe}</div></div><div className="metric"><div className="metriclabel">Trades taken</div><div className="metricvalue">{trades.length}</div></div><div className="metric"><div className="metriclabel">Win rate</div><div className="metricvalue">{closedTrades.length ? `${(wins / closedTrades.length * 100).toFixed(1)}%` : '—'}</div></div></div>
-          <div className="muted footnote">Research and simulation only. No live order execution. Source interval is approximately {baseInterval >= 3600 ? `${(baseInterval / 3600).toFixed(1)} hours` : `${Math.round(baseInterval / 60)} minutes`}. Smaller timeframes are disabled because lower-resolution candles cannot be reconstructed from larger candles.</div>
+          <div className="muted footnote">Research and simulation only. No live order execution or live market feed is connected yet. Select a market and import a matching historical CSV. Source interval is approximately {baseInterval >= 3600 ? `${(baseInterval / 3600).toFixed(1)} hours` : `${Math.round(baseInterval / 60)} minutes`}. Smaller timeframes are disabled because lower-resolution candles cannot be reconstructed from larger candles.</div>
         </section>
       </div>
     </main>
