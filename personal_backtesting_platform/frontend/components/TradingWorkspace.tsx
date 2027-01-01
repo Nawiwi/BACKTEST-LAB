@@ -71,7 +71,6 @@ export default function TradingWorkspace() {
   const selectedTf = TIMEFRAMES.find(t => t.label === timeframe) || TIMEFRAMES[0];
   const selectedMarket = MARKETS.find(m => m.symbol === marketSymbol) || MARKETS[0];
   tradesRef.current = trades;
-  previewRef.current = { active: replayMode && !!currentCandle, entry: draftEntry, stop: draftStop, target: draftTarget, tickSize: selectedMarket.tickSize };
   const baseInterval = useMemo(() => {
     const diffs = sourceCandles.slice(1).map((c, i) => Number(c.time) - Number(sourceCandles[i].time)).filter(n => n > 0 && n < 7 * 86400).sort((a, b) => a - b);
     return diffs.length ? diffs[Math.floor(diffs.length / 2)] : 60;
@@ -83,6 +82,7 @@ export default function TradingWorkspace() {
   const draftEntry = previewEntry ?? ((currentCandle?.close ?? 0) + defaultEntryOffset * selectedMarket.tickSize);
   const draftStop = previewStop ?? (side === 'LONG' ? draftEntry - Number(stopPoints || 0) : draftEntry + Number(stopPoints || 0));
   const draftTarget = previewTarget ?? (side === 'LONG' ? draftEntry + Number(targetPoints || 0) : draftEntry - Number(targetPoints || 0));
+  previewRef.current = { active: replayMode && !!currentCandle, entry: draftEntry, stop: draftStop, target: draftTarget, tickSize: selectedMarket.tickSize };
 
   useEffect(() => {
     if (!chartHost.current) return;
