@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from io import BytesIO
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -11,7 +12,8 @@ from fastapi.middleware.cors import CORSMiddleware
 app = FastAPI(title="Backtest Lab API", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=[],
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -32,6 +34,30 @@ def parse_time(value: Any) -> int:
 @app.get("/api/health")
 def health():
     return {"status": "ok", "service": "Backtest Lab API"}
+
+@app.get("/api/sample-data")
+def sample_data():
+    """Return bundled sample NQ candles without requiring a CSV upload."""
+    sample_path = Path(__file__).resolve().parents[1] / "sample_data" / "sample_nq.csv"
+    if not sample_path.is_file():
+        raise HTTPException(status_code=404, detail="Bundled sample_nq.csv was not found. Re-download the complete project ZIP.")
+    try:
+        df = pd.read_csv(sample_path)
+        df["time"] = df["time"].apply(parse_time)
+        for col in ["open", "high", "low", "close"]:
+            df[col] = pd.to_numeric(df[col], errors="raise")
+        if "volume" not in df.columns:
+            df["volume"] = 0
+        df["volume"] = pd.to_numeric(df["volume"], errors="coerce").fillna(0)
+        df = df.sort_values("time").drop_duplicates(subset=["time"], keep="last")
+        candles = [{"time": int(row.time), "open": float(row.open), "high": float(row.high), "low": float(row.low), "close": float(row.close), "volume": float(row.volume)} for row in df.itertuples(index=False)]
+        if len(candles) < 2:
+            raise ValueError("Sample dataset must contain at least two candles.")
+        return {"filename": "sample_nq.csv", "count": len(candles), "candles": candles}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not load bundled sample data: {exc}") from exc
 
 @app.post("/api/import-csv")
 async def import_csv(file: UploadFile = File(...)):
