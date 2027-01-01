@@ -44,7 +44,7 @@ export default function TradingWorkspace() {
   const candleSeries = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const priceLines = useRef<IPriceLine[]>([]);
   const tradesRef = useRef<Trade[]>([]);
-  const previewRef = useRef<{ active: boolean; entry: number; stop: number; target: number; tickSize: number }>({ active: false, entry: 0, stop: 0, target: 0, tickSize: 0.01 });
+  const previewRef = useRef<{ active: boolean; entry: number; stop: number; target: number; tickSize: number; orderType: 'MARKET' | 'LIMIT' | 'STOP' }>({ active: false, entry: 0, stop: 0, target: 0, tickSize: 0.01 });
   const dragRef = useRef<{ tradeId: number | 'preview'; level: 'entry' | 'stop' | 'target' } | null>(null);
   const [sourceCandles, setSourceCandles] = useState<Candle[]>([]);
   const [timeframe, setTimeframe] = useState('1m');
@@ -82,7 +82,7 @@ export default function TradingWorkspace() {
   const draftEntry = previewEntry ?? ((currentCandle?.close ?? 0) + defaultEntryOffset * selectedMarket.tickSize);
   const draftStop = previewStop ?? (side === 'LONG' ? draftEntry - Number(stopPoints || 0) : draftEntry + Number(stopPoints || 0));
   const draftTarget = previewTarget ?? (side === 'LONG' ? draftEntry + Number(targetPoints || 0) : draftEntry - Number(targetPoints || 0));
-  previewRef.current = { active: replayMode && !!currentCandle, entry: draftEntry, stop: draftStop, target: draftTarget, tickSize: selectedMarket.tickSize };
+  previewRef.current = { active: replayMode && !!currentCandle, entry: draftEntry, stop: draftStop, target: draftTarget, tickSize: selectedMarket.tickSize, orderType };
 
   useEffect(() => {
     if (!chartHost.current) return;
@@ -121,6 +121,7 @@ export default function TradingWorkspace() {
       for (const trade of tradesRef.current) {
         if (trade.status !== 'OPEN' && trade.status !== 'PENDING') continue;
         for (const level of ['entry', 'stop', 'target'] as const) {
+          if (level === 'entry' && trade.status !== 'PENDING') continue;
           const price = level === 'entry' ? trade.entry : level === 'stop' ? trade.stop : trade.target;
           const coordinate = series.priceToCoordinate(price);
           if (coordinate === null) continue;
@@ -150,7 +151,12 @@ export default function TradingWorkspace() {
       const tick = drag.tradeId === 'preview' ? (previewRef.current.tickSize || 0.01) : (tradesRef.current.find(t => t.id === drag.tradeId)?.tickSize || 0.01);
       const rounded = Math.round(rawPrice / tick) * tick;
       if (drag.tradeId === 'preview') {
-        if (drag.level === 'entry') setPreviewEntry(Number(rounded.toFixed(4)));
+        if (drag.level === 'entry' && previewRef.current.orderType !== 'MARKET') {
+          const delta = rounded - previewRef.current.entry;
+          setPreviewEntry(Number(rounded.toFixed(4)));
+          setPreviewStop(Number((previewRef.current.stop + delta).toFixed(4)));
+          setPreviewTarget(Number((previewRef.current.target + delta).toFixed(4)));
+        }
         if (drag.level === 'stop') setPreviewStop(Number(rounded.toFixed(4)));
         if (drag.level === 'target') setPreviewTarget(Number(rounded.toFixed(4)));
         event.preventDefault(); return;
@@ -159,7 +165,11 @@ export default function TradingWorkspace() {
         if (trade.id !== drag.tradeId || (trade.status !== 'OPEN' && trade.status !== 'PENDING')) return trade;
         const rounded = Math.round(rawPrice / trade.tickSize) * trade.tickSize;
         const minimumGap = trade.tickSize;
-        if (drag.level === 'entry') return { ...trade, entry: Number(rounded.toFixed(4)) };
+        if (drag.level === 'entry' && trade.status === 'PENDING') {
+          const delta = rounded - trade.entry;
+          return { ...trade, entry: Number(rounded.toFixed(4)), stop: Number((trade.stop + delta).toFixed(4)), target: Number((trade.target + delta).toFixed(4)) };
+        }
+        if (drag.level === 'entry') return trade;
         if (drag.level === 'stop') {
           const stop = trade.side === 'LONG' ? Math.min(rounded, trade.entry - minimumGap) : Math.max(rounded, trade.entry + minimumGap);
           return { ...trade, stop: Number(stop.toFixed(4)) };
