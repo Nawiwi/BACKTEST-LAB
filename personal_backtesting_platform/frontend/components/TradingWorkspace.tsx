@@ -44,7 +44,7 @@ export default function TradingWorkspace() {
   const candleSeries = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const priceLines = useRef<IPriceLine[]>([]);
   const tradesRef = useRef<Trade[]>([]);
-  const previewRef = useRef<{ active: boolean; entry: number; stop: number; target: number; tickSize: number; orderType: 'MARKET' | 'LIMIT' | 'STOP' }>({ active: false, entry: 0, stop: 0, target: 0, tickSize: 0.01 });
+  const previewRef = useRef<{ active: boolean; entry: number; stop: number; target: number; tickSize: number; orderType: 'MARKET' | 'LIMIT' | 'STOP' }>({ active: false, entry: 0, stop: 0, target: 0, tickSize: 0.01, orderType: 'MARKET' });
   const dragRef = useRef<{ tradeId: number | 'preview'; level: 'entry' | 'stop' | 'target' } | null>(null);
   const [sourceCandles, setSourceCandles] = useState<Candle[]>([]);
   const [timeframe, setTimeframe] = useState('1m');
