@@ -255,6 +255,23 @@ export default function TradingWorkspace() {
     } finally { setBusy(false); }
   }
 
+
+  async function loadSampleData() {
+    setBusy(true); setMessage("Loading bundled sample data…");
+    try {
+      const response = await fetch(`${API}/api/sample-data`);
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.detail || `Sample data request failed (${response.status}).`);
+      const imported = payload.candles as Candle[];
+      if (!Array.isArray(imported) || imported.length < 2) throw new Error("The sample dataset did not contain enough candles.");
+      setSourceCandles(imported); setFileName(payload.filename || "sample_nq.csv"); setMarketSymbol("NQ");
+      setTimeframe("1m"); setReplayMode(false); setReplayOn(false); setReplayIndex(imported.length - 1); setTrades([]);
+      setMessage(`Loaded ${payload.count.toLocaleString()} sample candles. Press Restart replay to begin.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not load sample data. Check that the backend is running.");
+    } finally { setBusy(false); }
+  }
+
   const startReplay = useCallback(() => {
     if (candles.length < 2) { setMessage('Import at least two candles before starting replay.'); return; }
     setReplayMode(true); setReplayOn(false); setReplayIndex(0); setTrades([]); setMessage('Replay started from the first candle. Future candles are hidden.');
@@ -295,7 +312,7 @@ export default function TradingWorkspace() {
           <div className="navtitle" style={{marginTop:28}}>Data source</div><div className="muted">CSV import · Historical only</div>
         </aside>
         <section className="content">
-          <div className="heading"><div><h1>Chart & Replay</h1><div className="sub">Historical charting and candle-by-candle simulation</div></div><div className="toolbar"><label className="market-select">Market<select value={marketSymbol} onChange={e => {setMarketSymbol(e.target.value);setSourceCandles([]);setFileName('');setReplayMode(false);setReplayOn(false);setTrades([]);setMessage(`Selected ${e.target.value}. Import a matching historical CSV to chart this market.`);}}>{MARKETS.map(m => <option key={m.symbol} value={m.symbol}>{m.symbol}</option>)}</select></label><label className="filelabel">{busy ? 'Importing…' : 'Import CSV'}<input type="file" accept=".csv,text/csv" disabled={busy} onChange={e => importCsv(e.target.files?.[0])}/></label><button className="btn" onClick={() => {setSourceCandles([]);setFileName('');setReplayMode(false);setReplayOn(false);setTrades([]);setMessage('Chart cleared. Import another CSV file.');}}>Clear chart</button></div></div>
+          <div className="heading"><div><h1>Chart & Replay</h1><div className="sub">Historical charting and candle-by-candle simulation</div></div><div className="toolbar"><label className="market-select">Market<select value={marketSymbol} onChange={e => {setMarketSymbol(e.target.value);setSourceCandles([]);setFileName('');setReplayMode(false);setReplayOn(false);setTrades([]);setMessage(`Selected ${e.target.value}. Import a matching historical CSV to chart this market.`);}}>{MARKETS.map(m => <option key={m.symbol} value={m.symbol}>{m.symbol}</option>)}</select></label><button className="btn" onClick={loadSampleData} disabled={busy}>{busy ? "Loading…" : "Load sample data"}</button><label className="filelabel">{busy ? 'Importing…' : 'Import CSV'}<input type="file" accept=".csv,text/csv" disabled={busy} onChange={e => importCsv(e.target.files?.[0])}/></label><button className="btn" onClick={() => {setSourceCandles([]);setFileName('');setReplayMode(false);setReplayOn(false);setTrades([]);setMessage('Chart cleared. Import another CSV file.');}}>Clear chart</button></div></div>
           <div className="panel chartpanel">
             <div className="panelhead"><div><div className="symbol">{selectedMarket.name} <span className="muted">· {marketSymbol} · {timeframe} · Historical CSV</span></div><div className="muted">{fileName || 'No data loaded'} · {candles.length.toLocaleString()} candles</div></div><div className="ohlc">{ohlc ? <><span>O <b>{ohlc.open.toFixed(2)}</b></span><span>H <b>{ohlc.high.toFixed(2)}</b></span><span>L <b>{ohlc.low.toFixed(2)}</b></span><span>C <b>{ohlc.close.toFixed(2)}</b></span></> : <span>OHLC —</span>}</div></div>
             <div className="timeframes">{TIMEFRAMES.map(tf => <button key={tf.label} title={tf.seconds < baseInterval ? 'Your imported data is too coarse to create this timeframe.' : `Show ${tf.label} candles`} disabled={tf.seconds < baseInterval} className={`tf ${timeframe === tf.label ? 'selected' : ''}`} onClick={() => setTimeframe(tf.label)}>{tf.label}</button>)}</div>
