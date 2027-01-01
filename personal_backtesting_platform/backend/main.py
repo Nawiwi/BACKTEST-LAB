@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from io import BytesIO
+from typing import Any
+
+import pandas as pd
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+
+app = FastAPI(title="Backtest Lab API", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+REQUIRED = {"time", "open", "high", "low", "close"}
+
+def parse_time(value: Any) -> int:
+    if pd.isna(value):
+        raise ValueError("Empty timestamp")
+    if isinstance(value, (int, float)):
+        # Treat large values as milliseconds, otherwise seconds.
+        numeric = float(value)
+        return int(numeric / 1000 if numeric > 10_000_000_000 else numeric)
+    parsed = pd.to_datetime(value, utc=True, errors="raise")
+    return int(parsed.timestamp())
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "service": "Backtest Lab API"}
+
+@app.post("/api/import-csv")
+async def import_csv(file: UploadFile = File(...)):
+    if not file.filename or not file.filename.lower().endswith(".csv"):
+        raise HTTPException(status_code=400, detail="Please upload a .csv file.")
+    raw = await file.read()
+    if len(raw) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="CSV is larger than the 50 MB starter limit.")
+    try:
+        df = pd.read_csv(BytesIO(raw))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not read CSV: {exc}") from exc
+
+    # Normalise common vendor column names.
+    aliases = {
+        "timestamp": "time", "datetime": "time", "date": "time",
+        "o": "open", "h": "high", "l": "low", "c": "close", "v": "volume",
+    }
+    df.columns = [str(c).strip().lower() for c in df.columns]
+    df = df.rename(columns={c: aliases.get(c, c) for c in df.columns})
+    missing = REQUIRED - set(df.columns)
+    if missing:
+        raise HTTPException(
+            status_code=400,
+            detail="Missing required columns: " + ", ".join(sorted(missing)) +
+                   ". Required: time, open, high, low, close. Optional: volume."
+        )
+
+    try:
+        df["time"] = df["time"].apply(parse_time)
+        for col in ["open", "high", "low", "close"]:
+            df[col] = pd.to_numeric(df[col], errors="raise")
+        if "volume" in df.columns:
+            df["volume"] = pd.to_numeric(df["volume"], errors="coerce").fillna(0)
+        else:
+            df["volume"] = 0
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid time or price value: {exc}") from exc
+
+    df = df.dropna(subset=["time", "open", "high", "low", "close"])
+    df = df.sort_values("time").drop_duplicates(subset=["time"], keep="last")
+    valid = (
+        (df["high"] >= df[["open", "close", "low"]].max(axis=1)) &
+        (df["low"] <= df[["open", "close", "high"]].min(axis=1)) &
+        (df[["open", "high", "low", "close"]] > 0).all(axis=1)
+    )
+    df = df.loc[valid]
+    if df.empty:
+        raise HTTPException(status_code=400, detail="No valid OHLC candles found in this CSV.")
+
+    candles = [
+        {
+            "time": int(row.time),
+            "open": float(row.open),
+            "high": float(row.high),
+            "low": float(row.low),
+            "close": float(row.close),
+            "volume": float(row.volume),
+        }
+        for row in df.itertuples(index=False)
+    ]
+    return {"filename": file.filename, "count": len(candles), "candles": candles}
