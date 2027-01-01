@@ -44,6 +44,7 @@ export default function TradingWorkspace() {
   const candleSeries = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const priceLines = useRef<IPriceLine[]>([]);
   const tradesRef = useRef<Trade[]>([]);
+  const previewRef = useRef<{ active: boolean; entry: number; stop: number; target: number; tickSize: number }>({ active: false, entry: 0, stop: 0, target: 0, tickSize: 0.01 });
   const dragRef = useRef<{ tradeId: number | 'preview'; level: 'entry' | 'stop' | 'target' } | null>(null);
   const [sourceCandles, setSourceCandles] = useState<Candle[]>([]);
   const [timeframe, setTimeframe] = useState('1m');
@@ -70,6 +71,7 @@ export default function TradingWorkspace() {
   const selectedTf = TIMEFRAMES.find(t => t.label === timeframe) || TIMEFRAMES[0];
   const selectedMarket = MARKETS.find(m => m.symbol === marketSymbol) || MARKETS[0];
   tradesRef.current = trades;
+  previewRef.current = { active: replayMode && !!currentCandle, entry: draftEntry, stop: draftStop, target: draftTarget, tickSize: selectedMarket.tickSize };
   const baseInterval = useMemo(() => {
     const diffs = sourceCandles.slice(1).map((c, i) => Number(c.time) - Number(sourceCandles[i].time)).filter(n => n > 0 && n < 7 * 86400).sort((a, b) => a - b);
     return diffs.length ? diffs[Math.floor(diffs.length / 2)] : 60;
@@ -77,7 +79,8 @@ export default function TradingWorkspace() {
   const candles = useMemo(() => aggregateCandles(sourceCandles, selectedTf.seconds), [sourceCandles, selectedTf.seconds]);
   const visibleCandles = useMemo(() => replayMode && candles.length ? candles.slice(0, Math.max(1, replayIndex + 1)) : candles, [candles, replayMode, replayIndex]);
   const currentCandle = visibleCandles.length ? visibleCandles[visibleCandles.length - 1] : null;
-  const draftEntry = previewEntry ?? currentCandle?.close ?? 0;
+  const defaultEntryOffset = orderType === 'LIMIT' ? (side === 'LONG' ? -1 : 1) : orderType === 'STOP' ? (side === 'LONG' ? 1 : -1) : 0;
+  const draftEntry = previewEntry ?? ((currentCandle?.close ?? 0) + defaultEntryOffset * selectedMarket.tickSize);
   const draftStop = previewStop ?? (side === 'LONG' ? draftEntry - Number(stopPoints || 0) : draftEntry + Number(stopPoints || 0));
   const draftTarget = previewTarget ?? (side === 'LONG' ? draftEntry + Number(targetPoints || 0) : draftEntry - Number(targetPoints || 0));
 
@@ -107,9 +110,10 @@ export default function TradingWorkspace() {
       const series = candleSeries.current;
       if (!series) return null;
       let nearest: { tradeId: number | 'preview'; level: 'entry' | 'stop' | 'target'; distance: number } | null = null;
-      if (replayMode && currentCandle) {
+      const preview = previewRef.current;
+      if (preview.active) {
         for (const level of ['entry', 'stop', 'target'] as const) {
-          const price = level === 'entry' ? draftEntry : level === 'stop' ? draftStop : draftTarget;
+          const price = level === 'entry' ? preview.entry : level === 'stop' ? preview.stop : preview.target;
           const coordinate = series.priceToCoordinate(price);
           if (coordinate !== null) { const distance = Math.abs(coordinate - y); if (distance <= 10) nearest = { tradeId: 'preview', level, distance }; }
         }
@@ -143,7 +147,8 @@ export default function TradingWorkspace() {
       const rect = host.getBoundingClientRect();
       const rawPrice = series.coordinateToPrice(event.clientY - rect.top);
       if (rawPrice === null) return;
-      const rounded = Math.round(rawPrice / (selectedMarket.tickSize || 0.01)) * (selectedMarket.tickSize || 0.01);
+      const tick = drag.tradeId === 'preview' ? (previewRef.current.tickSize || 0.01) : (tradesRef.current.find(t => t.id === drag.tradeId)?.tickSize || 0.01);
+      const rounded = Math.round(rawPrice / tick) * tick;
       if (drag.tradeId === 'preview') {
         if (drag.level === 'entry') setPreviewEntry(Number(rounded.toFixed(4)));
         if (drag.level === 'stop') setPreviewStop(Number(rounded.toFixed(4)));
@@ -185,7 +190,7 @@ export default function TradingWorkspace() {
     for (const line of priceLines.current) series.removePriceLine(line);
     priceLines.current = [];
     for (const trade of trades) {
-      if (trade.status !== 'OPEN') continue;
+      if (trade.status !== 'OPEN' && trade.status !== 'PENDING') continue;
       priceLines.current.push(series.createPriceLine({ price: trade.entry, color: '#8da2ba', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: `#${trade.id} ${trade.status === 'PENDING' ? 'PENDING' : 'ENTRY'} · drag` }));
       priceLines.current.push(series.createPriceLine({ price: trade.stop, color: '#ed6572', lineWidth: 2, lineStyle: 0, axisLabelVisible: true, title: `#${trade.id} STOP · drag` }));
       priceLines.current.push(series.createPriceLine({ price: trade.target, color: '#2acb91', lineWidth: 2, lineStyle: 0, axisLabelVisible: true, title: `#${trade.id} TARGET · drag` }));
@@ -199,7 +204,7 @@ export default function TradingWorkspace() {
   }, [trades, visibleCandles, replayMode, currentCandle, draftEntry, draftStop, draftTarget, orderType]);
 
   useEffect(() => { setReplayOn(false); setReplayIndex(Math.max(0, candles.length - 1)); }, [timeframe, sourceCandles.length]);
-  useEffect(() => { setPreviewEntry(null); setPreviewStop(null); setPreviewTarget(null); }, [side, stopPoints, targetPoints, currentCandle?.time]);
+  useEffect(() => { setPreviewEntry(null); setPreviewStop(null); setPreviewTarget(null); }, [side, orderType, stopPoints, targetPoints, currentCandle?.time]);
   useEffect(() => {
     if (!replayOn || !replayMode) return;
     const timer = window.setInterval(() => setReplayIndex(i => {
