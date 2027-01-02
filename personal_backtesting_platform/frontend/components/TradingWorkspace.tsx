@@ -41,6 +41,7 @@ function aggregateCandles(source: Candle[], seconds: number): Candle[] {
 
 export default function TradingWorkspace({ session, onExit }: { session?: TradingSession; onExit?: () => void }) {
   const chartHost = useRef<HTMLDivElement>(null);
+  const autoLoadStarted = useRef(false);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeries = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const priceLines = useRef<IPriceLine[]>([]);
@@ -312,6 +313,13 @@ async function loadMassiveData() {
   } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not load Massive data.'); }
   finally { setBusy(false); }
 }
+
+
+  useEffect(() => {
+    if (!session || marketSymbol !== 'MNQ' || autoLoadStarted.current) return;
+    autoLoadStarted.current = true;
+    void loadMassiveData();
+  }, [session, marketSymbol]);
 
 
   const startReplay = useCallback(() => {
