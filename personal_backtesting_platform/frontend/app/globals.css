@@ -193,3 +193,145 @@ table{font-size:10px}th{font-size:9px;letter-spacing:.4px;text-transform:upperca
 .session-summary{background:#101e19;border:1px solid #2d5040;border-radius:6px;padding:12px 14px}
 @media(max-width:900px){.layout{grid-template-columns:1fr}.sidebar{display:none}.content{padding:13px}.chart{height:380px}}
 @media(max-width:600px){.topbar{padding:0 13px}.content{padding:10px}.chart{height:310px}}
+
+
+/* Reference-led interface pass: Alltra workspace + FX Replay chart treatment */
+:root{
+ --tl-bg:#090b10;--tl-surface:#0e1118;--tl-panel:#11151d;--tl-line:#252a34;
+ --tl-text:#e6e9ef;--tl-muted:#8b93a2;--tl-accent:#477ff5;
+}
+html,body{background:#090b10;color:#e6e9ef}
+.lab-home{background:#090b10;color:#e6e9ef}
+.lab-topbar{height:54px;padding:0 22px;background:#0c0f15;border-bottom:1px solid #242832}
+.lab-brand-mark{background:#3977ef;color:white;border-radius:6px}
+.lab-brand-name span{color:#6f9cff}
+.lab-system-indicator i{background:#477ff5;box-shadow:none}
+.lab-app-frame{grid-template-columns:196px minmax(0,1fr);background:#090b10}
+.lab-rail{background:#0c0f15;border-right:1px solid #242832;padding:22px 12px 15px}
+.lab-rail-label{color:#697386;font-size:9px;letter-spacing:1.1px}
+.lab-rail-item{height:36px;border-radius:5px;color:#a0a7b4;font-size:11px}
+.lab-rail-item>span{color:#7f8999}
+.lab-rail-item.active{background:#17233a;border-color:#263c65;color:#dce7ff}
+.lab-rail-item.active>span{color:#80a8ff}
+.lab-rail-divider,.lab-rail-bottom{border-color:#242832}
+.lab-avatar{background:#17233a;border-color:#314a78;color:#9cbaff}
+.lab-home-content{max-width:1320px;padding:30px clamp(24px,3vw,42px) 24px}
+.lab-page-meta{color:#798397;font-size:9px;margin-bottom:18px}
+.lab-meta-line{background:#3b4658}
+.lab-hero{min-height:218px;padding:30px 34px;border:1px solid #282e3a;border-radius:7px;background:linear-gradient(110deg,#111722,#0e131c 68%,#111a2a)}
+.lab-eyebrow{color:#83a9ff;font-size:9px;letter-spacing:1.3px;margin-bottom:11px}
+.lab-hero h1{font-size:36px;letter-spacing:-1.3px;line-height:1.06;font-weight:650}
+.lab-hero h1 em{color:#83a9ff}
+.lab-lead{font-size:12px;line-height:1.6;color:#929aaa;max-width:490px;margin-top:11px}
+.lab-hero-actions{margin-top:18px;gap:15px}
+.lab-primary-action{height:35px;border:1px solid #5488f2;background:#376fe0;color:#fff;border-radius:5px;font-size:10px;gap:18px}
+.lab-primary-action:hover{background:#477ff5}
+.lab-hero-note{font-size:8px;color:#858fa0}
+.lab-hero-note i{background:#6c9aff;box-shadow:none}
+.lab-hero-graphic{width:38%;height:90%;opacity:.38}
+.lab-graphic-grid{background-image:linear-gradient(#7183a01b 1px,transparent 1px),linear-gradient(90deg,#7183a01b 1px,transparent 1px)}
+.lab-graphic-tag{color:#77849b}
+.lab-graphic-tag b{color:#6c9aff}
+.lab-section-heading{margin:27px 0 12px}
+.lab-section-kicker,.lab-section-caption{color:#798397}
+.lab-section-heading h2{font-size:16px;font-weight:650}
+.lab-mode-grid{gap:12px}
+.lab-mode-card{min-height:205px;padding:18px 20px;background:#10141c;border:1px solid #292f3a;border-radius:7px}
+.lab-mode-card:not(.lab-mode-disabled):hover{border-color:#456fbe;background:#121a28}
+.lab-mode-icon{width:31px;height:31px;border:1px solid #38568e;border-radius:6px;background:#17233a;color:#8fb1ff;font-size:16px}
+.lab-mode-icon.muted-icon{background:#171b23;border-color:#343a46;color:#7e8796}
+.lab-card-index{color:#758095}
+.lab-mode-kicker{font-size:8px;color:#8993a5}
+.lab-mode-card strong{font-size:18px}
+.lab-mode-description{color:#929aaa;font-size:10px;line-height:1.65}
+.lab-mode-action{border-color:#292f3a;color:#8eb0ff;font-size:10px}
+.lab-coming{border-color:#292f3a;color:#8b94a3}
+.lab-coming b{color:#8994a8}
+.lab-home-foot{color:#667184;font-size:8px}
+.lab-home-foot b{color:#6f9cff}
+.lab-session-wrap{max-width:1080px;padding-top:26px}
+.lab-session-heading h1{font-size:34px}
+.lab-session-heading h1 em{color:#83a9ff}
+.lab-session-card,.lab-session-aside{background:#10141c;border:1px solid #292f3a;border-radius:7px}
+.lab-form-section-title>span{border-color:#3b568b;color:#91b2ff;background:#17233a}
+.lab-field label{color:#c5cbd6}
+.lab-field input,.lab-field select{background:#0b0e14;border-color:#343b48;color:#e5e9f0;border-radius:5px}
+.lab-field input:focus,.lab-field select:focus{border-color:#5889f2;box-shadow:0 0 0 2px #477ff51c}
+.lab-data-note{background:#151b27;border-color:#303a4c}
+.lab-data-note span{color:#9ebaff}
+.lab-data-note p{color:#929aaa}
+.lab-start-button{background:#376fe0;border-color:#5488f2;color:#fff;border-radius:5px}
+.lab-start-button:hover{filter:brightness(1.1)}
+.lab-preview-symbol span{color:#8eafff}
+.lab-preview-row{border-color:#292f3a}
+.lab-preview-foot{color:#9ab6f5}
+.lab-preview-foot i{background:#477ff5;box-shadow:none}
+
+/* Trading terminal workspace: subdued Alltra panels, FX Replay black chart */
+.shell{background:#090b10;color:#e6e9ef}
+.topbar{height:52px;padding:0 18px;background:#0c0f15;border-color:#252a34}
+.brand{font-size:13px;letter-spacing:1px}
+.brand span{color:#83a9ff}
+.status,.muted,.sub{color:#8b93a2}
+.layout{grid-template-columns:184px minmax(0,1fr);padding:0;gap:0;min-height:calc(100vh - 52px)}
+.sidebar{background:#0c0f15;border:0;border-right:1px solid #252a34;border-radius:0;padding:18px 11px}
+.navtitle{color:#707b8e;font-size:9px;letter-spacing:1.15px}
+.navitem{font-size:11px;color:#a0a7b4;border-radius:4px}
+.navitem.active{background:#17233a;color:#a9c2ff}
+.navitem small{color:#788397}
+.content{padding:15px 17px;gap:9px}
+.heading h1{font-size:17px;letter-spacing:-.25px}
+.heading .sub{font-size:10px}
+.btn,.filelabel{background:#171c26;border:1px solid #303744;color:#c9cfda;border-radius:4px;font-size:10px;padding:7px 9px}
+.btn:hover,.tf:hover{border-color:#536d9f}
+.btn.primary{background:#315fc3;border-color:#4778e8;color:#fff}
+.market-select{font-size:10px;color:#8e97a7}
+.market-select select,.control-select,.speed-label select,.trade-controls input{background:#0c1017;border:1px solid #343b48;color:#dce1e9;border-radius:4px}
+.panel,.metric{background:#10141c;border:1px solid #292f3a;border-radius:5px;box-shadow:none}
+.chartpanel{padding:10px 11px 8px;background:#0d0f14;border-color:#252a33}
+.panelhead{margin-bottom:8px}
+.symbol{font-size:12px;color:#e1e5ec}
+.ohlc{font-size:10px;color:#8e97a7}
+.ohlc b{color:#d5dae3}
+.timeframes{gap:1px;margin-bottom:5px}
+.tf{font-size:10px;color:#929aaa;padding:4px 7px;border-radius:3px}
+.tf.selected{background:#1a2b4c;border-color:#29477d;color:#a8c3ff}
+.chart{height:490px}
+.message,.error{font-size:10px}
+.replay-panel,.trade-panel{padding:11px 12px;background:#10141c}
+.section-title{font-size:11px;color:#dce1e9;margin-bottom:9px}
+.pill{border-radius:3px;font-size:8px}
+.pill.live{background:#16233b;border-color:#38588f;color:#a7c2ff}
+.speed-label,.trade-controls label{font-size:9px;color:#969eac}
+.replay-range{accent-color:#6d99ff}
+.range-labels{font-size:9px;color:#7f899a}
+.side-toggle button{background:#171c26;border-color:#363e4d;color:#aeb6c4;border-radius:4px}
+.side-toggle .side-long.active{background:#15352f;border-color:#247b63;color:#65d8b2}
+.side-toggle .side-short.active{background:#3b2029;border-color:#8a4654;color:#ff9aa5}
+.trade-stats{gap:6px;margin:10px 0}
+.trade-stats>div,.risk-preview{background:#0c1119;border:1px solid #29313d;border-radius:4px}
+.trade-stats>div{padding:8px}
+.trade-stats small{font-size:9px;color:#8791a1}
+.trade-stats b{font-size:12px}
+.risk-preview{font-size:10px;color:#929aaa;padding:8px;margin-top:8px}
+.risk-preview b{color:#e0e4eb}
+table{font-size:10px}
+th{font-size:8px;letter-spacing:.7px;color:#788397;border-color:#2a303b}
+td{font-size:10px;color:#c5cbd5;border-color:#242a34;padding:8px}
+.empty{color:#798496}
+.metrics{gap:7px}
+.metric{padding:9px}
+.metriclabel{font-size:9px;color:#838d9d}
+.metricvalue{font-size:15px;color:#e1e5ec}
+.session-summary{background:#111a2b;border:1px solid #2b416b;border-radius:5px;padding:10px 12px}
+.session-summary strong{color:#c1d3ff}
+.session-summary span{color:#939fb5}
+.session-summary .session-equity{color:#a6c1ff}
+.status-open{background:#172a42;border-color:#365c8a;color:#9ccaff}
+.status-win{background:#14332b;border-color:#286c54;color:#75dcb3}
+.status-loss{background:#3a2029;border-color:#82424e;color:#ff9ba5}
+.status-pending{background:#332d1c;border-color:#6e5d32;color:#e7cd86}
+.status-cancelled{background:#242933;border-color:#414957;color:#a9b1be}
+.footnote{font-size:9px;line-height:1.5;color:#758092}
+@media(max-width:900px){.layout{grid-template-columns:1fr}.sidebar{display:none}.content{padding:10px}.chart{height:390px}}
+@media(max-width:600px){.topbar{padding:0 12px}.content{padding:8px}.chart{height:310px}.lab-app-frame{grid-template-columns:1fr}.lab-rail{display:none}}
