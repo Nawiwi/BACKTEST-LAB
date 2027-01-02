@@ -152,10 +152,8 @@ export default function TradingWorkspace() {
       const rounded = Math.round(rawPrice / tick) * tick;
       if (drag.tradeId === 'preview') {
         if (drag.level === 'entry' && previewRef.current.orderType !== 'MARKET') {
-          const delta = rounded - previewRef.current.entry;
+          // Move only the entry; stop-loss and take-profit remain independently positioned.
           setPreviewEntry(Number(rounded.toFixed(4)));
-          setPreviewStop(Number((previewRef.current.stop + delta).toFixed(4)));
-          setPreviewTarget(Number((previewRef.current.target + delta).toFixed(4)));
         }
         if (drag.level === 'stop') setPreviewStop(Number(rounded.toFixed(4)));
         if (drag.level === 'target') setPreviewTarget(Number(rounded.toFixed(4)));
@@ -166,8 +164,8 @@ export default function TradingWorkspace() {
         const rounded = Math.round(rawPrice / trade.tickSize) * trade.tickSize;
         const minimumGap = trade.tickSize;
         if (drag.level === 'entry' && trade.status === 'PENDING') {
-          const delta = rounded - trade.entry;
-          return { ...trade, entry: Number(rounded.toFixed(4)), stop: Number((trade.stop + delta).toFixed(4)), target: Number((trade.target + delta).toFixed(4)) };
+          // Moving a pending entry does not move its independently editable stop or target.
+          return { ...trade, entry: Number(rounded.toFixed(4)) };
         }
         if (drag.level === 'entry') return trade;
         if (drag.level === 'stop') {
