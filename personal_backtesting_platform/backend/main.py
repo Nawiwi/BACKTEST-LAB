@@ -8,6 +8,8 @@ import os
 import json
 import urllib.request
 import urllib.parse
+import time as time_module
+import urllib.error
 from datetime import datetime, timedelta
 
 import pandas as pd
@@ -168,8 +170,22 @@ def massive_market_data(
                 headers={"Authorization": f"Bearer {api_key}"}
             )
 
-            with urllib.request.urlopen(request, timeout=30) as response:
-                data = json.loads(response.read())
+            # Massive may briefly rate-limit requests. Respect Retry-After when
+            # provided, otherwise wait progressively before retrying the same page.
+            for attempt in range(4):
+                try:
+                    with urllib.request.urlopen(request, timeout=30) as response:
+                        data = json.loads(response.read())
+                    break
+                except urllib.error.HTTPError as http_error:
+                    if http_error.code != 429 or attempt == 3:
+                        raise
+                    retry_after = http_error.headers.get("Retry-After")
+                    try:
+                        wait_seconds = float(retry_after) if retry_after else 5 * (attempt + 1)
+                    except (TypeError, ValueError):
+                        wait_seconds = 5 * (attempt + 1)
+                    time_module.sleep(min(max(wait_seconds, 1), 30))
 
             for candle in data.get("results", []):
                 candles.append({
