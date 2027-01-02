@@ -23,6 +23,7 @@ const TIMEFRAMES: Tf[] = [
   { label: '15m', seconds: 900 }, { label: '30m', seconds: 1800 }, { label: '1H', seconds: 3600 },
   { label: '4H', seconds: 14400 }, { label: '1D', seconds: 86400 },
 ];
+type TradingSession = { mode: 'backtesting'; market: string; startingBalance: number; startDate: string; endDate: string };
 const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 const money = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(2)}`;
 
@@ -38,7 +39,7 @@ function aggregateCandles(source: Candle[], seconds: number): Candle[] {
   return [...groups.values()].sort((a, b) => Number(a.time) - Number(b.time));
 }
 
-export default function TradingWorkspace() {
+export default function TradingWorkspace({ session }: { session?: TradingSession }) {
   const chartHost = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeries = useRef<ISeriesApi<'Candlestick'> | null>(null);
@@ -50,7 +51,7 @@ export default function TradingWorkspace() {
   const previewHasTargetRef = useRef(true);
   const [sourceCandles, setSourceCandles] = useState<Candle[]>([]);
   const [timeframe, setTimeframe] = useState('1m');
-  const [marketSymbol, setMarketSymbol] = useState('NQ');
+  const [marketSymbol, setMarketSymbol] = useState(session?.market || 'NQ');
   const [contracts, setContracts] = useState('1');
   const [message, setMessage] = useState('Import historical candles to begin.');
   const [busy, setBusy] = useState(false);
@@ -269,9 +270,13 @@ export default function TradingWorkspace() {
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.detail || `CSV import failed (HTTP ${response.status}).`);
       const imported = payload.candles as Candle[];
-      setSourceCandles(imported); setFileName(file.name); setReplayMode(false); setReplayOn(false);
-      setReplayIndex(imported.length - 1); setTrades([]);
-      setMessage(`Loaded ${payload.count.toLocaleString()} candles from ${file.name}.`);
+      const sessionStart = session ? Date.parse(`${session.startDate}T00:00:00Z`) / 1000 : -Infinity;
+      const sessionEnd = session ? Date.parse(`${session.endDate}T00:00:00Z`) / 1000 + 86400 : Infinity;
+      const inRange = imported.filter(c => Number(c.time) >= sessionStart && Number(c.time) < sessionEnd);
+      if (!inRange.length) throw new Error('This CSV has no candles inside the selected session date range.');
+      setSourceCandles(inRange); setFileName(file.name); setReplayMode(false); setReplayOn(false);
+      setReplayIndex(inRange.length - 1); setTrades([]);
+      setMessage(`Loaded ${inRange.length.toLocaleString()} candles from ${file.name}, filtered to this session.`);
     } catch (error) {
       if (error instanceof TypeError && error.message.toLowerCase().includes('fetch')) {
         setMessage(`Could not connect to Backtest Lab's data service at ${API}. Make sure the backend is running on port 8000, then try importing again.`);
@@ -283,41 +288,29 @@ export default function TradingWorkspace() {
 
 
 async function loadMassiveData() {
-  setBusy(true);
-  setMessage('Loading historical MNQ futures data from Massive…');
-
+  if (marketSymbol !== 'MNQ') { setMessage('Massive historical loading is currently configured for MNQ only. Import a matching CSV for the other instruments.'); return; }
+  const firstDay = session?.startDate || '2026-12-30';
+  const lastDay = session?.endDate || firstDay;
+  const dayCount = Math.floor((Date.parse(lastDay + 'T00:00:00Z') - Date.parse(firstDay + 'T00:00:00Z')) / 86400000) + 1;
+  if (dayCount < 1 || dayCount > 5) { setMessage('Massive loading is limited to 5 calendar days per session.'); return; }
+  setBusy(true); setMessage(`Loading MNQ historical candles for ${firstDay} to ${lastDay}…`);
   try {
-    const response = await fetch(
-      `${API}/api/market-data/massive?ticker=MNQH7&date=2026-12-30&limit=1000`
-    );
-
-    const payload = await response.json();
-
-    if (!response.ok) {
-      throw new Error(payload.detail || 'Massive data request failed.');
+    const combined: Candle[] = [];
+    const day = new Date(firstDay + 'T00:00:00Z'); const finalDay = new Date(lastDay + 'T00:00:00Z');
+    while (day <= finalDay) {
+      const date = day.toISOString().slice(0, 10);
+      const response = await fetch(`${API}/api/market-data/massive?ticker=MNQH7&date=${date}&limit=1000`);
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.detail || `Massive request failed for ${date}.`);
+      combined.push(...(payload.candles as Candle[])); day.setUTCDate(day.getUTCDate() + 1);
     }
-
-    const imported = payload.candles as Candle[];
-
-    if (!imported.length) {
-      throw new Error('No historical candles were returned.');
-    }
-
-    setSourceCandles(imported);
-    setFileName(`Massive · ${payload.ticker} · ${payload.date}`);
-    setReplayMode(false);
-    setReplayOn(false);
-    setReplayIndex(imported.length - 1);
-    setTrades([]);
-
-    setMessage(`Loaded ${payload.count} historical candles from Massive.`);
-  } catch (error) {
-    setMessage(
-      error instanceof Error ? error.message : 'Could not load Massive data.'
-    );
-  } finally {
-    setBusy(false);
-  }
+    const unique = [...new Map(combined.map(c => [Number(c.time), c])).values()].sort((x, y) => Number(x.time) - Number(y.time));
+    if (!unique.length) throw new Error('No historical MNQ candles were returned for these dates.');
+    setSourceCandles(unique); setFileName(`Massive · MNQH7 · ${firstDay} to ${lastDay}`);
+    setReplayMode(false); setReplayOn(false); setReplayIndex(unique.length - 1); setTrades([]);
+    setMessage(`Loaded ${unique.length.toLocaleString()} MNQ candles from Massive for this session.`);
+  } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not load Massive data.'); }
+  finally { setBusy(false); }
 }
 
 
@@ -355,7 +348,7 @@ async function loadMassiveData() {
 
   return (
     <main className="shell">
-      <header className="topbar"><div className="brand">BACKTEST <span>LAB</span></div><div className="status">LOCAL WORKSPACE · HISTORICAL DATA</div></header>
+      <header className="topbar"><div className="brand">TRADING <span>LAB</span></div><div className="status">BACKTEST SESSION · SIMULATED ORDERS ONLY</div></header>
       <div className="layout">
         <aside className="sidebar">
           <div className="navtitle">Workspace</div><div className="navitem active">▥ Chart & Replay</div><div className="navitem">◈ Strategy Tester <small>Coming next</small></div><div className="navitem">▤ Trade Journal <small>Coming next</small></div><div className="navitem">⌁ Analytics <small>Coming next</small></div>
@@ -363,6 +356,7 @@ async function loadMassiveData() {
           <div className="navtitle" style={{marginTop:28}}>Data source</div><div className="muted">CSV import · Historical only</div>
         </aside>
         <section className="content">
+          {session && <div className="session-summary"><div><strong>{session.market} BACKTEST SESSION</strong><br/><span>{session.startDate} → {session.endDate} · Starting balance ${session.startingBalance.toLocaleString()} USD</span></div><div><span>SIMULATED EQUITY</span><div className="session-equity">${(session.startingBalance + totalDollars).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})} USD</div></div></div>}
           <div className="heading"><div><h1>Chart & Replay</h1><div className="sub">Historical charting and candle-by-candle simulation</div></div><div className="toolbar"><label className="market-select">Market<select value={marketSymbol} onChange={e => {setMarketSymbol(e.target.value);setSourceCandles([]);setFileName('');setReplayMode(false);setReplayOn(false);setTrades([]);setMessage(`Selected ${e.target.value}. Import a matching historical CSV to chart this market.`);}}>{MARKETS.map(m => <option key={m.symbol} value={m.symbol}>{m.symbol}</option>)}</select></label><label className="filelabel">{busy ? 'Importing…' : 'Import CSV'}<input type="file" accept=".csv,text/csv" disabled={busy} onChange={e => importCsv(e.target.files?.[0])}/></label><button className="btn" onClick={loadMassiveData} disabled={busy}>{busy ? 'Loading…' : 'Load Massive Data'}</button><button className="btn" onClick={() => {setSourceCandles([]);setFileName('');setReplayMode(false);setReplayOn(false);setTrades([]);setMessage('Chart cleared. Import another CSV file.');}}>Clear chart</button></div></div>
 
           <div className="panel chartpanel">
