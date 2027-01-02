@@ -96,16 +96,16 @@ export default function TradingWorkspace({ session, onExit }: { session?: Tradin
     if (!chartHost.current) return;
     const chart = createChart(chartHost.current, {
       width: chartHost.current.clientWidth, height: 430,
-      layout: { background: { type: ColorType.Solid, color: '#0d1420' }, textColor: '#aeb9c8', attributionLogo: false },
-      grid: { vertLines: { color: '#182333' }, horzLines: { color: '#182333' } },
-      rightPriceScale: { borderColor: '#263448' },
+      layout: { background: { type: ColorType.Solid, color: '#0d0f14' }, textColor: '#969eac', attributionLogo: false },
+      grid: { vertLines: { color: '#1b1e25' }, horzLines: { color: '#1b1e25' } },
+      rightPriceScale: { borderColor: '#292d36' },
       timeScale: { borderColor: '#263448', timeVisible: true, secondsVisible: false, rightOffset: 5 },
-      crosshair: { mode: 0, vertLine: { color: '#718096', labelBackgroundColor: '#344256' }, horzLine: { color: '#718096', labelBackgroundColor: '#344256' } },
+      crosshair: { mode: 0, vertLine: { color: '#687386', labelBackgroundColor: '#30394a' }, horzLine: { color: '#718096', labelBackgroundColor: '#344256' } },
       handleScroll: true, handleScale: true,
     });
     chartRef.current = chart;
     candleSeries.current = chart.addSeries(CandlestickSeries, {
-      upColor: '#21b887', downColor: '#e35d6a', borderUpColor: '#21b887', borderDownColor: '#e35d6a', wickUpColor: '#21b887', wickDownColor: '#e35d6a',
+      upColor: '#26a69a', downColor: '#ef5350', borderUpColor: '#26a69a', borderDownColor: '#ef5350', wickUpColor: '#26a69a', wickDownColor: '#ef5350',
     });
     chart.subscribeCrosshairMove((param: MouseEventParams<Time>) => {
       if (!param.time || !param.seriesData.size) { setCrosshair(null); return; }
