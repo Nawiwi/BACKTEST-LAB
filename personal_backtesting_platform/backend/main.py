@@ -4,12 +4,19 @@ from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from typing import Any
+import os
+import json
+import urllib.request
+import urllib.parse
+from datetime import datetime, timedelta
 
 import pandas as pd
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from dotenv import load_dotenv
 
 app = FastAPI(title="Backtest Lab API", version="0.1.0")
+load_dotenv(Path(__file__).resolve().parent / ".env")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[],
@@ -120,3 +127,76 @@ async def import_csv(file: UploadFile = File(...)):
         for row in df.itertuples(index=False)
     ]
     return {"filename": file.filename, "count": len(candles), "candles": candles}
+
+
+
+@app.get("/api/market-data/massive")
+def massive_market_data(
+    ticker: str = "MNQH7",
+    date: str = "2026-12-30",
+    limit: int = 1000
+):
+    api_key = os.getenv("MASSIVE_API_KEY")
+
+    if not api_key:
+        raise HTTPException(status_code=500, detail="Massive API key is not configured.")
+
+    if limit < 1 or limit > 5000:
+        raise HTTPException(status_code=400, detail="Limit must be between 1 and 5000.")
+
+    try:
+        start_date = datetime.strptime(date, "%Y-%m-%d")
+        end_date = start_date + timedelta(days=1)
+
+        params = urllib.parse.urlencode({
+            "resolution": "1min",
+            "window_start.gte": date,
+            "window_start.lt": end_date.strftime("%Y-%m-%d"),
+            "limit": limit,
+            "sort": "window_start.asc"
+        })
+
+        url = f"https://api.massive.com/futures/v1/aggs/{ticker}?{params}"
+
+        candles = []
+        pages = 0
+        max_pages = 20
+
+        while url and pages < max_pages:
+            request = urllib.request.Request(
+                url,
+                headers={"Authorization": f"Bearer {api_key}"}
+            )
+
+            with urllib.request.urlopen(request, timeout=30) as response:
+                data = json.loads(response.read())
+
+            for candle in data.get("results", []):
+                candles.append({
+                    "time": int(candle["window_start"] // 1_000_000_000),
+                    "open": float(candle["open"]),
+                    "high": float(candle["high"]),
+                    "low": float(candle["low"]),
+                    "close": float(candle["close"]),
+                    "volume": float(candle.get("volume", 0))
+                })
+
+            url = data.get("next_url")
+            pages += 1
+
+        candles.sort(key=lambda candle: candle["time"])
+
+        return {
+            "ticker": ticker,
+            "date": date,
+            "count": len(candles),
+            "candles": candles,
+            "has_more": bool(url)
+        }
+
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Massive data request failed: {exc}"
+        ) from exc
+
