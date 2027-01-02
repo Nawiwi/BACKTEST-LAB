@@ -136,7 +136,9 @@ async def import_csv(file: UploadFile = File(...)):
 def massive_market_data(
     ticker: str = "MNQH7",
     date: str = "2026-12-30",
-    limit: int = 1000
+    start_date: str | None = None,
+    end_date: str | None = None,
+    limit: int = 5000
 ):
     api_key = os.getenv("MASSIVE_API_KEY")
 
@@ -147,13 +149,16 @@ def massive_market_data(
         raise HTTPException(status_code=400, detail="Limit must be between 1 and 5000.")
 
     try:
-        start_date = datetime.strptime(date, "%Y-%m-%d")
-        end_date = start_date + timedelta(days=1)
+        range_start = datetime.strptime(start_date or date, "%Y-%m-%d")
+        range_end = datetime.strptime(end_date, "%Y-%m-%d") + timedelta(days=1) if end_date else range_start + timedelta(days=1)
+        day_count = (range_end.date() - range_start.date()).days
+        if day_count < 1 or day_count > 31:
+            raise HTTPException(status_code=400, detail="Massive date range must be between 1 and 31 calendar days.")
 
         params = urllib.parse.urlencode({
             "resolution": "1min",
-            "window_start.gte": date,
-            "window_start.lt": end_date.strftime("%Y-%m-%d"),
+            "window_start.gte": range_start.strftime("%Y-%m-%d"),
+            "window_start.lt": range_end.strftime("%Y-%m-%d"),
             "limit": limit,
             "sort": "window_start.asc"
         })
@@ -205,6 +210,8 @@ def massive_market_data(
         return {
             "ticker": ticker,
             "date": date,
+            "start_date": range_start.strftime("%Y-%m-%d"),
+            "end_date": (range_end - timedelta(days=1)).strftime("%Y-%m-%d"),
             "count": len(candles),
             "candles": candles,
             "has_more": bool(url)
