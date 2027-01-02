@@ -162,7 +162,10 @@ export default function TradingWorkspace() {
       const rounded = Math.round(rawPrice / tick) * tick;
       if (drag.tradeId === 'preview') {
         if (drag.level === 'entry' && previewRef.current.orderType !== 'MARKET') {
-          // Move only the entry; stop-loss and take-profit remain independently positioned.
+          // Freeze the current SL/TP prices the first time entry is moved, so they
+          // no longer recalculate from the entry's default distance.
+          if (previewStop === null) setPreviewStop(Number(previewRef.current.stop.toFixed(4)));
+          if (previewTarget === null) setPreviewTarget(Number(previewRef.current.target.toFixed(4)));
           setPreviewEntry(Number(rounded.toFixed(4)));
         }
         if (drag.level === 'stop' && previewHasStopRef.current) setPreviewStop(Number(rounded.toFixed(4)));
