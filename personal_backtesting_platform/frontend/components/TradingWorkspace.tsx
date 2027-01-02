@@ -39,7 +39,7 @@ function aggregateCandles(source: Candle[], seconds: number): Candle[] {
   return [...groups.values()].sort((a, b) => Number(a.time) - Number(b.time));
 }
 
-export default function TradingWorkspace({ session }: { session?: TradingSession }) {
+export default function TradingWorkspace({ session, onExit }: { session?: TradingSession; onExit?: () => void }) {
   const chartHost = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeries = useRef<ISeriesApi<'Candlestick'> | null>(null);
@@ -348,7 +348,7 @@ async function loadMassiveData() {
 
   return (
     <main className="shell">
-      <header className="topbar"><div className="brand">TRADING <span>LAB</span></div><div className="status">BACKTEST SESSION · SIMULATED ORDERS ONLY</div></header>
+      <header className="topbar"><div className="brand">TRADING <span>LAB</span></div><div className="toolbar"><div className="status">BACKTEST SESSION · SIMULATED ORDERS ONLY</div>{onExit && <button className="btn" onClick={onExit}>End session</button>}</div></header>
       <div className="layout">
         <aside className="sidebar">
           <div className="navtitle">Workspace</div><div className="navitem active">▥ Chart & Replay</div><div className="navitem">◈ Strategy Tester <small>Coming next</small></div><div className="navitem">▤ Trade Journal <small>Coming next</small></div><div className="navitem">⌁ Analytics <small>Coming next</small></div>
@@ -360,7 +360,7 @@ async function loadMassiveData() {
           <div className="heading"><div><h1>Chart & Replay</h1><div className="sub">Historical charting and candle-by-candle simulation</div></div><div className="toolbar"><label className="market-select">Market<select value={marketSymbol} onChange={e => {setMarketSymbol(e.target.value);setSourceCandles([]);setFileName('');setReplayMode(false);setReplayOn(false);setTrades([]);setMessage(`Selected ${e.target.value}. Import a matching historical CSV to chart this market.`);}}>{MARKETS.map(m => <option key={m.symbol} value={m.symbol}>{m.symbol}</option>)}</select></label><label className="filelabel">{busy ? 'Importing…' : 'Import CSV'}<input type="file" accept=".csv,text/csv" disabled={busy} onChange={e => importCsv(e.target.files?.[0])}/></label><button className="btn" onClick={loadMassiveData} disabled={busy}>{busy ? 'Loading…' : 'Load Massive Data'}</button><button className="btn" onClick={() => {setSourceCandles([]);setFileName('');setReplayMode(false);setReplayOn(false);setTrades([]);setMessage('Chart cleared. Import another CSV file.');}}>Clear chart</button></div></div>
 
           <div className="panel chartpanel">
-            <div className="panelhead"><div><div className="symbol">{selectedMarket.name} <span className="muted">· {marketSymbol} · {timeframe} · Historical CSV</span></div><div className="muted">{fileName || 'No data loaded'} · {candles.length.toLocaleString()} candles</div></div><div className="ohlc">{ohlc ? <><span>O <b>{ohlc.open.toFixed(2)}</b></span><span>H <b>{ohlc.high.toFixed(2)}</b></span><span>L <b>{ohlc.low.toFixed(2)}</b></span><span>C <b>{ohlc.close.toFixed(2)}</b></span></> : <span>OHLC —</span>}</div></div>
+            <div className="panelhead"><div><div className="symbol">{selectedMarket.name} <span className="muted">· {marketSymbol} · {timeframe} · Historical data</span></div><div className="muted">{fileName || 'No data loaded'} · {candles.length.toLocaleString()} candles</div></div><div className="ohlc">{ohlc ? <><span>O <b>{ohlc.open.toFixed(2)}</b></span><span>H <b>{ohlc.high.toFixed(2)}</b></span><span>L <b>{ohlc.low.toFixed(2)}</b></span><span>C <b>{ohlc.close.toFixed(2)}</b></span></> : <span>OHLC —</span>}</div></div>
             <div className="timeframes">{TIMEFRAMES.map(tf => <button key={tf.label} title={tf.seconds < baseInterval ? 'Your imported data is too coarse to create this timeframe.' : `Show ${tf.label} candles`} disabled={tf.seconds < baseInterval} className={`tf ${timeframe === tf.label ? 'selected' : ''}`} onClick={() => setTimeframe(tf.label)}>{tf.label}</button>)}</div>
             <div ref={chartHost} className="chart" />
             <div className={message.toLowerCase().includes('could not') || message.toLowerCase().includes('invalid') || message.toLowerCase().includes('must') ? 'error' : 'message'}>{message}</div>
