@@ -29,7 +29,7 @@ export default function TradingLabHome() {
   const [endDate, setEndDate] = useState('2026-12-30');
   const [error, setError] = useState('');
 
-  if (session) return <TradingWorkspace session={session} />;
+  if (session) return <TradingWorkspace session={session} onExit={() => setSession(null)} />;
 
   function beginSession() {
     const balance = Number(startingBalance);
