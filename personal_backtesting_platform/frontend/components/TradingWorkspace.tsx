@@ -293,23 +293,18 @@ async function loadMassiveData() {
   const firstDay = session?.startDate || '2026-12-30';
   const lastDay = session?.endDate || firstDay;
   const dayCount = Math.floor((Date.parse(lastDay + 'T00:00:00Z') - Date.parse(firstDay + 'T00:00:00Z')) / 86400000) + 1;
-  if (dayCount < 1 || dayCount > 5) { setMessage('Massive loading is limited to 5 calendar days per session.'); return; }
-  setBusy(true); setMessage(`Loading MNQ historical candles for ${firstDay} to ${lastDay}…`);
+  if (dayCount < 1 || dayCount > 31) { setMessage('Massive loading is limited to 31 calendar days per session.'); return; }
+  setBusy(true); setMessage(`Loading MNQ historical candles for ${firstDay} to ${lastDay} in one date-range request…`);
   try {
-    const combined: Candle[] = [];
-    const day = new Date(firstDay + 'T00:00:00Z'); const finalDay = new Date(lastDay + 'T00:00:00Z');
-    while (day <= finalDay) {
-      const date = day.toISOString().slice(0, 10);
-      const response = await fetch(`${API}/api/market-data/massive?ticker=MNQH7&date=${date}&limit=1000`);
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.detail || `Massive request failed for ${date}.`);
-      combined.push(...(payload.candles as Candle[])); day.setUTCDate(day.getUTCDate() + 1);
-    }
-    const unique = [...new Map(combined.map(c => [Number(c.time), c])).values()].sort((x, y) => Number(x.time) - Number(y.time));
+    const params = new URLSearchParams({ ticker: 'MNQH7', start_date: firstDay, end_date: lastDay, limit: '5000' });
+    const response = await fetch(`${API}/api/market-data/massive?${params.toString()}`);
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.detail || `Massive request failed (HTTP ${response.status}).`);
+    const unique = [...new Map((payload.candles as Candle[]).map(c => [Number(c.time), c])).values()].sort((x, y) => Number(x.time) - Number(y.time));
     if (!unique.length) throw new Error('No historical MNQ candles were returned for these dates.');
     setSourceCandles(unique); setFileName(`Massive · MNQH7 · ${firstDay} to ${lastDay}`);
     setReplayMode(false); setReplayOn(false); setReplayIndex(unique.length - 1); setTrades([]);
-    setMessage(`Loaded ${unique.length.toLocaleString()} MNQ candles from Massive for this session.`);
+    setMessage(`Loaded ${unique.length.toLocaleString()} MNQ candles from Massive for this session.${payload.has_more ? ' The provider returned more pages than the current request limit.' : ''}`);
   } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not load Massive data.'); }
   finally { setBusy(false); }
 }
