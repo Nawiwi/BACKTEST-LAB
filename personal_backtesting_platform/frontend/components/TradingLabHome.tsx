@@ -157,7 +157,7 @@ export default function TradingLabHome() {
                 {error && <div className="lab-form-error">{error}</div>}
                 <button className="lab-start-button" onClick={beginSession}>Launch backtesting workspace <span>↗</span></button>
               </div>
-              <aside className="lab-session-aside"><div className="lab-aside-number">SESSION<br/>PREVIEW</div><div className="lab-preview-symbol">{market}<span>FUTURES</span></div><div className="lab-preview-row"><span>Starting balance</span><b>{'</b></div><div className="lab-preview-row"><span>Start date</span><b>{startDate || '—'}</b></div><div className="lab-preview-row"><span>End date</span><b>{endDate || '—'}</b></div><div className="lab-preview-divider" /><div className="lab-preview-foot"><i /> SIMULATED ENVIRONMENT<p>No real orders are placed. Your session uses historical market data and simulated execution.</p></div></aside>
+              <aside className="lab-session-aside"><div className="lab-aside-number">SESSION<br/>PREVIEW</div><div className="lab-preview-symbol">{market}<span>FUTURES</span></div><div className="lab-preview-row"><span>Starting balance</span><b>${Number(startingBalance || 0).toLocaleString("en-US")}</b></div><div className="lab-preview-row"><span>Start date</span><b>{startDate || '—'}</b></div><div className="lab-preview-row"><span>End date</span><b>{endDate || '—'}</b></div><div className="lab-preview-divider" /><div className="lab-preview-foot"><i /> SIMULATED ENVIRONMENT<p>No real orders are placed. Your session uses historical market data and simulated execution.</p></div></aside>
             </div>
           </section>
         )}
