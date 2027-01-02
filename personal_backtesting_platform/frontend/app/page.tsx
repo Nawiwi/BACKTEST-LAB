@@ -1,5 +1,5 @@
-import TradingWorkspace from '../components/TradingWorkspace';
+import TradingLabHome from '../components/TradingLabHome';
 
 export default function Home() {
-  return <TradingWorkspace />;
+  return <TradingLabHome />;
 }
