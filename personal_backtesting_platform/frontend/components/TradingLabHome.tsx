@@ -165,11 +165,3 @@ export default function TradingLabHome() {
     </main>
   );
 }
- + (Number(startingBalance) || 0).toLocaleString('en-US') + ' USD'}</b></div><div className="lab-preview-row"><span>Start date</span><b>{startDate || '—'}</b></div><div className="lab-preview-row"><span>End date</span><b>{endDate || '—'}</b></div><div className="lab-preview-divider" /><div className="lab-preview-foot"><i /> SIMULATED ENVIRONMENT<p>No real orders are placed. Your session uses historical market data and simulated execution.</p></div></aside>
-            </div>
-          </section>
-        )}
-      </div>
-    </main>
-  );
-}
